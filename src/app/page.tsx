@@ -155,11 +155,11 @@ export default function LandingPage() {
           <Zap size={28} className="mx-auto mb-4 text-violet-soft" />
           <h2 className="text-2xl font-bold text-text-primary mb-3">Ready to level up?</h2>
           <p className="text-text-secondary mb-8">
-            Free to start. Sign up, earn your first badge in minutes.
+            No sign-up, no account — just open a unit and start. Your progress saves right in this browser.
           </p>
-          <Link href="/login?mode=signup">
+          <Link href="/dashboard">
             <Button size="lg">
-              Create your account <ArrowRight size={16} />
+              Jump into Unit 1 <ArrowRight size={16} />
             </Button>
           </Link>
         </Card>

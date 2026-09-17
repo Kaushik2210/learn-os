@@ -3,75 +3,48 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
 import Link from "next/link";
-import { ArrowLeft, Sparkles, Zap } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Zap } from "lucide-react";
 import { ConceptPanel } from "./ConceptPanel";
 import { QuizRunner } from "./QuizRunner";
 import { VISUALIZATION_REGISTRY } from "@/components/viz/registry";
-import { Card } from "@/components/ui/Card";
 import { BadgeUnlockOverlay } from "@/components/gamification/BadgeUnlockOverlay";
-import { getNewlyUnlockedBadges, type BadgeDefinition } from "@/lib/gamification/badgeRules";
-import { useUser } from "@/lib/hooks/useUser";
+import type { BadgeDefinition } from "@/lib/gamification/badgeRules";
+import { completeLesson } from "@/lib/localProgress";
+import { useLocalProgress } from "@/lib/hooks/useLocalProgress";
+import { UNITS } from "@/content/units";
 import type { Lesson, Unit } from "@/content/schema";
 
 interface LessonShellProps {
   unit: Unit;
   lesson: Lesson;
-  completedLessonSlugs: string[];
-  unitLessonSlugs: Record<string, string[]>;
-  longestStreak: number;
 }
 
-export function LessonShell({
-  unit,
-  lesson,
-  completedLessonSlugs,
-  unitLessonSlugs,
-  longestStreak,
-}: LessonShellProps) {
-  const { user } = useUser();
+const UNIT_LESSON_SLUGS = Object.fromEntries(UNITS.map((u) => [u.slug, u.lessons.map((l) => l.slug)]));
+
+export function LessonShell({ unit, lesson }: LessonShellProps) {
+  const { progress, refresh } = useLocalProgress();
   const [xpToast, setXpToast] = useState<number | null>(null);
   const [badgeQueue, setBadgeQueue] = useState<BadgeDefinition[]>([]);
-  const [status, setStatus] = useState<"idle" | "saving" | "saved" | "guest">("idle");
 
   const VizComponent = lesson.visualization
     ? VISUALIZATION_REGISTRY[lesson.visualization.component]
     : null;
+  const alreadyCompleted = progress?.completedByUnit[unit.slug]?.includes(lesson.slug) ?? false;
 
-  async function handleQuizComplete(result: { correctCount: number; total: number; usedRetry: boolean }) {
-    if (!user) {
-      setStatus("guest");
-      return;
-    }
+  function handleQuizComplete(result: { correctCount: number; total: number; usedRetry: boolean }) {
+    const { alreadyCompleted, newlyUnlockedBadges } = completeLesson({
+      unitSlug: unit.slug,
+      lessonSlug: lesson.slug,
+      xpReward: lesson.xpReward,
+      unitLessonSlugs: UNIT_LESSON_SLUGS,
+      quizResult: result,
+    });
 
-    setStatus("saving");
-    try {
-      const res = await fetch("/api/progress", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          unitSlug: unit.slug,
-          lessonSlug: lesson.slug,
-          xpEarned: lesson.xpReward,
-        }),
-      });
-      const data = await res.json();
+    refresh();
 
-      if (!data.alreadyCompleted) {
-        setXpToast(lesson.xpReward);
-
-        const newlyCompleted = [...completedLessonSlugs, lesson.slug];
-        const newBadges = getNewlyUnlockedBadges([], {
-          completedLessonSlugs: newlyCompleted,
-          unitLessonSlugs,
-          longestStreak,
-          perfectQuizCount: result.correctCount === result.total && !result.usedRetry ? 1 : 0,
-          quizzesTakenWithoutRetry: result.usedRetry ? 0 : 1,
-        });
-        if (newBadges.length > 0) setBadgeQueue(newBadges);
-      }
-      setStatus("saved");
-    } catch {
-      setStatus("idle");
+    if (!alreadyCompleted) {
+      setXpToast(lesson.xpReward);
+      if (newlyUnlockedBadges.length > 0) setBadgeQueue(newlyUnlockedBadges);
     }
   }
 
@@ -88,7 +61,10 @@ export function LessonShell({
         <p className="text-xs font-mono text-text-muted mb-2">
           UNIT {unit.order} · {lesson.estimatedMinutes} MIN
         </p>
-        <h1 className="text-2xl md:text-3xl font-bold text-text-primary mb-2">{lesson.title}</h1>
+        <div className="flex items-start gap-3">
+          <h1 className="text-2xl md:text-3xl font-bold text-text-primary mb-2">{lesson.title}</h1>
+          {alreadyCompleted && <CheckCircle2 size={22} className="text-emerald shrink-0 mt-1" />}
+        </div>
         <p className="text-text-secondary">{lesson.summary}</p>
       </div>
 
@@ -109,18 +85,6 @@ export function LessonShell({
           <h2 className="text-sm font-semibold text-text-muted uppercase tracking-wide">Check your understanding</h2>
           <QuizRunner quiz={lesson.quiz} onComplete={handleQuizComplete} />
         </section>
-      )}
-
-      {status === "guest" && (
-        <Card className="flex items-center gap-3 text-sm text-text-secondary">
-          <Sparkles size={16} className="text-amber shrink-0" />
-          <span>
-            <Link href="/login" className="text-cyan hover:underline">
-              Sign in
-            </Link>{" "}
-            to save your XP and appear on the leaderboard.
-          </span>
-        </Card>
       )}
 
       {xpToast !== null && (
